@@ -1,0 +1,46 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: Check if the user exists in the responders collection
+    function isResponder() {
+      return exists(/databases/$(database)/documents/responders/$(request.auth.uid));
+    }
+
+    // --- USERS COLLECTION (For regular users/citizens) ---
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null;
+    }
+
+    // --- REPORTS (Emergencies) COLLECTION ---
+    match /reports/{reportId} {
+      allow create: if request.auth != null;
+
+      // Users see their own, Responders see all
+      allow read: if request.auth != null && (
+        resource.data.user_id == request.auth.uid || isResponder()
+      );
+
+      // Only Responders can update the status and the timeline timestamps
+      allow update: if request.auth != null && isResponder()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'en_route_time',
+          'on_site_time',
+          'resolved_time'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- RESPONDERS COLLECTION (New: Separate collection for Responders) ---
+    match /responders/{responderId} {
+      // Any logged-in user can read responder names/info
+      allow read: if request.auth != null;
+      // Responders can create and edit their own profile
+      allow create, update: if request.auth != null && request.auth.uid == responderId;
+    }
+  }
+}
